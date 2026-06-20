@@ -1,0 +1,159 @@
+# ==========================================
+# 🌿 ARQUIVO DE ESQUEMA DO BACKEND (POSTGRESQL)
+# ==========================================
+
+# 🧑 Tabela de Perfis de Usuários
+type UserProfile @table(name: "users") {
+  id: UUID!
+  name: String!
+  email: String!
+  propertyName: String
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 🏠 Tabela de Propriedades/Sítios
+type Property @table(name: "properties") {
+  id: UUID!
+  userId: String! @index
+  name: String!
+  locationDescription: String
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 🌿 Tabela de Plantios / Talhões / Roças
+type Crop @table(name: "crops") {
+  id: UUID!
+  userId: String! @index
+  propertyId: String! @index
+  title: String!
+  culture: String!
+  phase: String!
+  progress: Float!
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 📅 Tabela de Agenda / Manejos Operacionais
+type Task @table(name: "tasks") {
+  id: UUID!
+  userId: String! @index
+  title: String!
+  culture: String!
+  status: String!
+  dateString: String! @index
+  timeString: String
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 📊 Tabela de Relatórios de Safra / Fechamentos
+type CropReport @table(name: "crop_reports") {
+  id: UUID!
+  userId: String! @index
+  cycle: String!
+  culture: String!
+  locationName: String!
+  totalYield: Float!
+  efficiency: Float!
+  pricePerKg: Float!
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 📐 Tabela de Mapeamento Geográfico / Polígonos
+type FarmMapping @table(name: "farm_mappings") {
+  id: UUID!
+  userId: String! @index
+  cropId: String! @index
+  localImageUri: String
+  remoteImageUrl: String
+  p1Lat: Float
+  p1Lon: Float
+  p2Lat: Float
+  p2Lon: Float
+  p3Lat: Float
+  p3Lon: Float
+  p4Lat: Float
+  p4Lon: Float
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 📓 Caderno de Campo / Registros Diários
+type FieldBook @table(name: "field_books") {
+  id: UUID!
+  userId: String! @index
+  cropId: String! @index
+  observation: String!
+  activityType: String!
+  dateString: String! @index
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 💰 Fluxo de Caixa / Transações Financeiras
+type Finance @table(name: "finances") {
+  id: UUID!
+  userId: String! @index
+  description: String!
+  amount: Float!
+  type: String!
+  category: String!
+  dateString: String! @index
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 🤖 Identificações por Inteligência Artificial
+type IaDiagnostic @table(name: "ia_diagnostics") {
+  id: UUID!
+  userId: String! @index
+  culture: String!
+  diagnosticResult: String!
+  confidenceScore: Float!
+  localPhotoUri: String!
+  dateString: String! @index
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 🧪 Análise de Solo
+type SoilAnalysis @table(name: "soil_analyses") {
+  id: UUID!
+  userId: String! @index
+  propertyId: String! @index
+  laboratorio: String!
+  phSolo: Float!
+  materiaOrganica: Float!
+  recomendacaoCalcario: String
+  dateString: String! @index
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 📦 Controle de Estoque
+type InsumoStock @table(name: "insumos_stock") {
+  id: UUID!
+  userId: String! @index
+  itemName: String!
+  category: String!
+  quantity: Float!
+  unit: String!
+  createdAt: Int!
+  updatedAt: Int!
+}
+
+# 🔔 Alertas Climáticos/Manejo
+type SystemAlert @table(name: "system_alerts") {
+  id: UUID!
+  userId: String! @index
+  title: String!
+  message: String!
+  severity: String!
+  isRead: Int!
+  dateString: String! @index
+  createdAt: Int!
+  updatedAt: Int!
+}
