@@ -1,5 +1,6 @@
 // src/app/(main)/(tabs)/calendar.tsx
-import { AlertCircle, Calendar as CalendarIcon, CheckCircle2, ChevronLeft, ChevronRight, Plus, X } from '@tamagui/lucide-icons-2';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { AlertCircle, Calendar as CalendarIcon, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from '@tamagui/lucide-icons-2';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useMemo, useState } from 'react';
@@ -9,6 +10,12 @@ import { Button, Card, Dialog, Input, Label, Text, XStack, YStack } from 'tamagu
 import { database, Task } from '@/model/database';
 import { sincronizarBanco } from '@/model/sync';
 import { Q } from '@nozbe/watermelondb';
+
+const CULTURAS = [
+  { id: 'goiaba', name: 'Goiaba' },
+  { id: 'maracuja', name: 'Maracujá' },
+  { id: 'manga', name: 'Manga' },
+];
 
 export default function CalendarScreen() {
   const { width } = useWindowDimensions();
@@ -24,7 +31,12 @@ export default function CalendarScreen() {
   const [open, setOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newCulture, setNewCulture] = useState<string>('goiaba');
+  const [showCultureDropdown, setShowCultureDropdown] = useState(false); // 🟢 Controle do Dropdown seguro
+
+  // Estados do DatePicker Nativo
   const [newDateString, setNewDateString] = useState('');
+  const [dateValue, setDateValue] = useState(new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   // Estados do Modal do Calendário Mensal
   const [isMonthCalendarOpen, setIsMonthCalendarOpen] = useState(false);
@@ -58,12 +70,10 @@ export default function CalendarScreen() {
     return rawDate === dataAlvoFormatada;
   });
 
-  // 🟢 MAPA DE DATAS: Otimizado para não travar o calendário ao buscar dias com atividades
   const diasComTarefas = useMemo(() => {
     const dias = new Set<string>();
     allTasks.forEach(task => {
       const rawDate = (task as any)._raw.date_string;
-      // Adiciona a data no mapa se houver uma tarefa (você pode colocar filtro de 'Concluído' aqui se quiser)
       if (rawDate) dias.add(rawDate);
     });
     return dias;
@@ -135,11 +145,27 @@ export default function CalendarScreen() {
   };
 
   const handleOpenModal = () => {
+    // Sincroniza o DatePicker com o dia que o usuário está visualizando na tela
+    setDateValue(currentDate);
     const ano = currentDate.getFullYear();
     const mes = String(currentDate.getMonth() + 1).padStart(2, '0');
     const dia = String(currentDate.getDate()).padStart(2, '0');
     setNewDateString(`${ano}-${mes}-${dia}`); 
+    
     setOpen(true);
+    setShowCultureDropdown(false);
+  };
+
+  // 🟢 MANIPULADOR DO DATEPICKER
+  const handleDateChange = (event: any, selectedDate?: Date) => {
+    setShowDatePicker(Platform.OS === 'ios'); // iOS mantém aberto, Android fecha automaticamente
+    if (selectedDate) {
+      setDateValue(selectedDate);
+      const ano = selectedDate.getFullYear();
+      const mes = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const dia = String(selectedDate.getDate()).padStart(2, '0');
+      setNewDateString(`${ano}-${mes}-${dia}`);
+    }
   };
 
   const handleSaveManejo = async () => {
@@ -198,7 +224,7 @@ export default function CalendarScreen() {
     const year = viewMonthDate.getFullYear();
     const month = viewMonthDate.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const firstDayIndex = new Date(year, month, 1).getDay(); // 0 = Domingo
+    const firstDayIndex = new Date(year, month, 1).getDay();
 
     const daysArray = [];
     for (let i = 0; i < firstDayIndex; i++) daysArray.push(null);
@@ -207,7 +233,6 @@ export default function CalendarScreen() {
     return daysArray.map((day, index) => {
       const isSelectedDay = day === currentDate.getDate() && month === currentDate.getMonth() && year === currentDate.getFullYear();
       
-      // 🟢 CHECAGEM DE TAREFA: Verifica se o dia renderizado está no Set 'diasComTarefas'
       let hasTask = false;
       if (day) {
         const dateStr = `${String(day).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${year}`;
@@ -229,7 +254,6 @@ export default function CalendarScreen() {
                   {day}
                 </Text>
                 
-                {/* 🟢 INDICADOR VISUAL: Uma bolinha que avisa sobre manejos programados */}
                 {hasTask && (
                   <YStack
                     position="absolute"
@@ -270,7 +294,7 @@ export default function CalendarScreen() {
 
               <Dialog.Portal>
                 <Dialog.Overlay key="overlay" animation="quick" opacity={0.5} backgroundColor="black" />
-                <Dialog.Content key="content" backgroundColor="white" borderRadius="$4" padding="$5" space="$4" width={width > 500 ? 450 : '90%'} alignSelf="center" elevation="$5">
+                <Dialog.Content key="content" backgroundColor="white" borderRadius="$4" padding="$5" space="$4" width={width > 500 ? 450 : '90%'} alignSelf="center" elevation={5}>
                   <XStack justifyContent="space-between" alignItems="center" borderBottomWidth={1} borderColor="#F4F4F4" paddingBottom="$2">
                     <Dialog.Title color="$grafite" fontWeight="700" fontSize="$4">Agendar Atividade Manual</Dialog.Title>
                     <Dialog.Close asChild>
@@ -284,20 +308,74 @@ export default function CalendarScreen() {
                       <Input placeholder="Ex: Adubação fracionada de Cloreto de Potássio" value={newTitle} onChangeText={setNewTitle} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
                     </YStack>
 
+                    {/* 🟢 SUBSTITUIÇÃO DO DATEPICKER NATIVO */}
                     <YStack space="$1">
                       <Label color="$grafite" fontWeight="600" fontSize="$2">Data do Manejo</Label>
-                      <Input type="date" value={newDateString} onChangeText={setNewDateString} placeholder="AAAA-MM-DD" backgroundColor="$inputBg" color="$grafite" borderRadius="$4" style={Platform.OS === 'web' ? { colorScheme: 'light' } : undefined} />
+                      {Platform.OS === 'web' ? (
+                        <Input type="date" value={newDateString} onChangeText={setNewDateString} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
+                      ) : (
+                        <>
+                          <Button 
+                            backgroundColor="$inputBg" 
+                            color="$grafite" 
+                            borderRadius="$4" 
+                            justifyContent="flex-start"
+                            onPress={() => setShowDatePicker(true)}
+                          >
+                            <Text color="$grafite">{dateValue.toLocaleDateString('pt-BR')}</Text>
+                          </Button>
+                          {showDatePicker && (
+                            <DateTimePicker
+                              value={dateValue}
+                              mode="date"
+                              display="default"
+                              onChange={handleDateChange}
+                            />
+                          )}
+                        </>
+                      )}
                     </YStack>
 
+                    {/* 🟢 SUBSTITUIÇÃO: LISTA SUSPENSA (DROPDOWN SEGURO) */}
                     <YStack space="$1">
                       <Label color="$grafite" fontWeight="600" fontSize="$2">Cultura Atendida</Label>
-                      <XStack space="$2">
-                        {['goiaba', 'maracuja', 'manga'].map((cult) => (
-                          <Button key={cult} flex={1} size="$3" bg={newCulture === cult ? '#3F4E39' : '$inputBg'} onPress={() => setNewCulture(cult)} borderRadius="$4">
-                            <Text color={newCulture === cult ? 'white' : '$grafite'} fontWeight="600">{cult.toUpperCase()}</Text>
-                          </Button>
-                        ))}
-                      </XStack>
+                      <Button
+                        backgroundColor="white"
+                        borderColor="$inputBorder"
+                        borderWidth={1}
+                        borderRadius="$4"
+                        justifyContent="space-between"
+                        iconAfter={ChevronDown}
+                        onPress={() => setShowCultureDropdown(!showCultureDropdown)}
+                      >
+                        <Text color="$grafite" fontWeight="600">
+                          {CULTURAS.find(c => c.id === newCulture)?.name || 'Selecione a cultura...'}
+                        </Text>
+                      </Button>
+
+                      {showCultureDropdown && (
+                        <Card backgroundColor="white" elevation={2} mt="$1" borderRadius="$4" padding="$2">
+                          <YStack space="$2">
+                            {CULTURAS.map((cult) => (
+                              <Button
+                                key={cult.id}
+                                size="$3"
+                                chromeless
+                                justifyContent="flex-start"
+                                backgroundColor={newCulture === cult.id ? '#3F4E39' : 'transparent'}
+                                onPress={() => {
+                                  setNewCulture(cult.id);
+                                  setShowCultureDropdown(false);
+                                }}
+                              >
+                                <Text color={newCulture === cult.id ? 'white' : '$grafite'} fontWeight="500">
+                                  {cult.name}
+                                </Text>
+                              </Button>
+                            ))}
+                          </YStack>
+                        </Card>
+                      )}
                     </YStack>
                   </YStack>
 
@@ -316,7 +394,7 @@ export default function CalendarScreen() {
             </Dialog>
           </XStack>
 
-          <Card backgroundColor="white" padding="$4" borderRadius="$4" elevation="$1">
+          <Card backgroundColor="white" padding="$4" borderRadius="$4" elevation={2}>
             <XStack justifyContent="space-between" alignItems="center">
               <Button chromeless icon={ChevronLeft} onPress={handlePrevDay} circular size="$3.5" />
               
@@ -336,7 +414,7 @@ export default function CalendarScreen() {
           <Dialog open={isMonthCalendarOpen} onOpenChange={setIsMonthCalendarOpen}>
             <Dialog.Portal>
               <Dialog.Overlay key="overlay" animation="quick" opacity={0.5} backgroundColor="black" />
-              <Dialog.Content key="content" backgroundColor="white" borderRadius="$4" padding="$5" width={width > 400 ? 380 : '90%'} alignSelf="center" elevation="$5">
+              <Dialog.Content key="content" backgroundColor="white" borderRadius="$4" padding="$5" width={width > 400 ? 380 : '90%'} alignSelf="center" elevation={5}>
                 
                 <XStack justifyContent="space-between" alignItems="center" borderBottomWidth={1} borderColor="#F4F4F4" paddingBottom="$3" marginBottom="$3">
                   <Button chromeless icon={ChevronLeft} size="$3" onPress={() => changeMonth(-1)} />
@@ -369,7 +447,7 @@ export default function CalendarScreen() {
             {loading ? (
               <Text color="$gray10" textAlign="center" mt="$4">Conectando ao banco de dados...</Text>
             ) : activeTasks.length === 0 ? (
-              <Card backgroundColor="white" padding="$6" borderRadius="$4" alignItems="center" space="$2" elevation="$1">
+              <Card backgroundColor="white" padding="$6" borderRadius="$4" alignItems="center" space="$2" elevation={2}>
                 <AlertCircle size={32} color="#A0A0A0" />
                 <Text color="$gray10" fontWeight="500" textAlign="center">Nenhum manejo agendado para este dia.</Text>
               </Card>
@@ -379,7 +457,7 @@ export default function CalendarScreen() {
                 const isConcluido = rawTask.status === 'Concluído';
                 
                 return (
-                  <Card key={rawTask.id} mb="$2" backgroundColor="white" padding="$4" borderRadius="$4" elevation="$1" borderColor={isConcluido ? '#E6DEC9' : 'transparent'} borderWidth={1}>
+                  <Card key={rawTask.id} mb="$2" backgroundColor="white" padding="$4" borderRadius="$4" elevation={1} borderColor={isConcluido ? '#E6DEC9' : 'transparent'} borderWidth={1}>
                     <XStack justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="$3">
                       <YStack space="$1.5" flex={1} minWidth={200}>
                         <XStack space="$2" alignItems="center">

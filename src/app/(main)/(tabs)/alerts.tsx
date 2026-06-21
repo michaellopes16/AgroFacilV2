@@ -9,6 +9,8 @@ import { sincronizarBanco } from '@/model/sync';
 import { Q } from '@nozbe/watermelondb';
 import { useAlertsBadge } from './_layout';
 
+import * as Notifications from 'expo-notifications';
+
 // 🟢 Helper para interpretar datas e classificá-las
 export const categorizarData = (dateString: string | undefined): 'atraso' | 'hoje' | 'amanha' | 'futuro' => {
   if (!dateString) return 'futuro';
@@ -56,6 +58,39 @@ export default function AlertsScreen() {
   
   const { setCount } = useAlertsBadge(); 
 
+  // 🟢 FUNÇÃO DE AGENDAMENTO MATINAL AUTOMÁTICO
+  const agendarNotificacaoDiaria = async (quantidade: number) => {
+    try {
+      // 1. Busca todos os alarmes ativos e cancela o lembrete matinal antigo
+      const agendadas = await Notifications.getAllScheduledNotificationsAsync();
+      for (const notif of agendadas) {
+        if (notif.content.title === "🌿 AgroFácil - Lembrete Matinal") {
+          await Notifications.cancelScheduledNotificationAsync(notif.identifier);
+        }
+      }
+
+      // 2. Se não tem pendências, não agenda nada novo.
+      if (quantidade === 0) return;
+
+      // 3. Agenda o novo despertador para as 06:00 da manhã, repetindo diariamente
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: "🌿 AgroFácil - Lembrete Matinal",
+          body: `Bom dia! Você tem ${quantidade} manejo(s) precisando de atenção na roça hoje.`,
+          sound: true,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
+        },
+        trigger: {
+          hour: 6,
+          minute: 0,
+          repeats: true,
+        },
+      });
+    } catch (error) {
+      console.warn("Não foi possível configurar o lembrete matinal automático.", error);
+    }
+  };
+
   useEffect(() => {
     async function loadUser() {
       const id = Platform.OS === 'web' ? localStorage.getItem('AGROFACIL_USER_ID') : await SecureStore.getItemAsync('AGROFACIL_USER_ID');
@@ -86,32 +121,28 @@ export default function AlertsScreen() {
   useEffect(() => {
     const urgentes = tasks.filter(t => t.period === 'atraso' || t.period === 'hoje').length;
     setCount(urgentes);
+    agendarNotificacaoDiaria(urgentes); // 🟢 Atualiza a notificação das 6h sempre que a lista mudar
   }, [tasks]);
 
-  // 🟢 AÇÃO: Concluir uma única tarefa
   const handleClearAlert = async (taskModel: Task) => {
-    // 1. OTIMISMO DE UI: Remove a tarefa da tela instantaneamente
     setTasks(prev => prev.filter(t => t.model.id !== taskModel.id));
 
     try {
       await database.write(async () => {
         await taskModel.update((t: any) => {
           t._setRaw('status', 'Concluído');
-          // 2. FALTAVA ISSO: Atualizar a data para o WatermelonDB disparar a sincronização
           t._setRaw('updated_at', Date.now()); 
         });
       });
-      sincronizarBanco(userId).catch(console.error);
+      sincronizarBanco(userId).catch(console.warn);
     } catch (error) {
       console.error('Erro ao concluir tarefa:', error);
     }
   };
 
-  // 🟢 AÇÃO: Concluir TODAS as tarefas da tela
   const handleClearAllAlerts = async () => {
     if (tasks.length === 0) return;
 
-    // 1. OTIMISMO DE UI: Limpa a tela instantaneamente
     setTasks([]);
 
     try {
@@ -119,13 +150,12 @@ export default function AlertsScreen() {
         const batchOps = tasks.map(t => 
           t.model.prepareUpdate((taskToUpdate: any) => {
             taskToUpdate._setRaw('status', 'Concluído');
-            // 2. FALTAVA ISSO NO LOTE TAMBÉM
             taskToUpdate._setRaw('updated_at', Date.now());
           })
         );
         await database.batch(...batchOps);
       });
-      sincronizarBanco(userId).catch(console.error);
+      sincronizarBanco(userId).catch(console.warn);
     } catch (error) {
       console.error('Erro ao limpar todas as tarefas:', error);
     }
@@ -141,7 +171,7 @@ export default function AlertsScreen() {
       backgroundColor="white" 
       padding="$4" 
       borderRadius="$4" 
-      elevation="$1" 
+      elevation={2} 
       mb="$2"
       borderColor={item.period === 'atraso' ? '#E05A47' : 'transparent'}
       borderWidth={item.period === 'atraso' ? 1 : 0}
@@ -167,7 +197,7 @@ export default function AlertsScreen() {
           </XStack>
         </YStack>
         <Button 
-          size="$2.5" 
+          size="$3" 
           backgroundColor="$inputBg" 
           chromeless 
           onPress={() => handleClearAlert(item.model)}
@@ -182,20 +212,20 @@ export default function AlertsScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
       <YStack space="$5" width="100%" maxWidth={isDesktop ? 700 : undefined} alignSelf="center">
         
-        <XStack justifyContent="space-between" alignItems="center" space="$2">
+        <XStack flex={1} justifyContent="space-between" alignItems="center" space="$2">
           <YStack space="$1">
             <Text color="$grafite" fontSize="$5" fontWeight="700">Alertas e Notificações</Text>
             <Text color="$gray10" fontSize="$2">Manejos urgentes e cronograma operacional</Text>
-          </YStack>
           {tasks.length > 0 && (
             <Button size="$3" backgroundColor="#E05A47" color="white" fontWeight="700" icon={Trash2} onPress={handleClearAllAlerts} borderRadius="$4">
               Limpar Tudo
             </Button>
           )}
+          </YStack>
         </XStack>
 
         {tasks.length === 0 ? (
-          <Card backgroundColor="white" padding="$6" borderRadius="$4" alignItems="center" space="$3" elevation="$1" mt="$4">
+          <Card backgroundColor="white" padding="$6" borderRadius="$4" alignItems="center" space="$3" elevation={2} mt="$4">
             <BellOff size={36} color="#A0A0A0" />
             <Text color="$gray10" textAlign="center" fontWeight="500">Tudo limpo por aqui! Nenhuma notificação pendente.</Text>
           </Card>

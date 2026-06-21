@@ -250,8 +250,13 @@ export default function LoginScreen() {
       console.log('📱 [AgroFácil] Cache de sessão offline consolidado.');
       
       // 4. 📥 Dispara a sincronização descendente baseada estritamente nesse ID para atualizar o SQLite local
-      console.log('📥 [AgroFácil Sync] Roteando pull relacional do Neon...');
-      await sincronizarBanco(userIdObtido);
+      // 🟢 AJUSTE: Protegendo a sincronização para não bloquear o acesso em caso de erro de rede
+      try {
+        console.log('📥 [AgroFácil Sync] Roteando pull relacional do Neon...');
+        await sincronizarBanco(userIdObtido);
+      } catch (syncError) {
+        console.warn('⚠️ Sincronização offline ou servidor inacessível, entrando em modo cache.', syncError);
+      }
 
       // 5. Redireciona o produtor para a Home limpa
       router.replace('/(main)/(tabs)/home');
@@ -277,6 +282,8 @@ export default function LoginScreen() {
       }
 
       exibirAlerta('Erro de Acesso', mensagemErro);
+      console.log('🛑 DETALHES DO ERRO FIREBASE:', JSON.stringify(error, null, 2));
+      console.log('🛑 MENSAGEM DO ERRO:', error.message);
     } finally {
       setIsLoggingIn(false);
     }

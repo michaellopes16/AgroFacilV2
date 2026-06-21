@@ -1,3 +1,4 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { ArrowDownLeft, ArrowUpRight, Calendar, DollarSign, Edit3, Plus, Trash2 } from '@tamagui/lucide-icons-2';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -27,6 +28,10 @@ export default function FinancesScreen() {
   const [valueStr, setValueStr] = useState('');
   const [date, setDate] = useState('');
 
+  // 🟢 Estados do DatePicker
+  const [dateValue, setDateValue] = useState(new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
+
   // 1. Carrega o usuário logado
   useEffect(() => {
     async function loadUser() {
@@ -55,25 +60,39 @@ export default function FinancesScreen() {
     setType('RECEITA');
     setCategory('');
     setValueStr('');
-    setDate('');
+    
+    const hoje = new Date();
+    setDateValue(hoje);
+    const dia = String(hoje.getDate()).padStart(2, '0');
+    const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+    setDate(`${dia}/${mes}/${hoje.getFullYear()}`);
+    
     setShowMobileForm(false);
   };
 
   const handleEditTransaction = (item: Finance) => {
     setEditingTxId(item.id);
     setDescription(item.description || '');
-    // Padroniza a leitura para maiúsculo para evitar bugs com "despesa" vs "DESPESA"
     setType((item.type?.toUpperCase() === 'DESPESA' ? 'DESPESA' : 'RECEITA') as 'RECEITA' | 'DESPESA');
     setCategory(item.category || '');
     setValueStr(item.amount ? item.amount.toString() : '');
-    setDate(item.dateString || '');
+    
+    const dStr = item.dateString || '';
+    setDate(dStr);
+    if (dStr && dStr.includes('/')) {
+      const [d, m, y] = dStr.split('/');
+      setDateValue(new Date(parseInt(y), parseInt(m) - 1, parseInt(d)));
+    }
+    
     setShowMobileForm(true);
   };
 
   const handleSaveTransaction = async () => {
-    if (!description.trim() || !valueStr.trim() || !date.trim()) return;
+    if (!description.trim() || !valueStr.trim() || !date.trim()) {
+      Alert.alert('Atenção', 'Preencha a descrição, o valor e a data.');
+      return;
+    }
 
-    // Trata vírgulas e converte para número
     const amountNum = parseFloat(valueStr.replace(',', '.')) || 0;
 
     try {
@@ -132,26 +151,18 @@ export default function FinancesScreen() {
     }
   };
 
-  // 🟢 DatePicker Inteligente
-  const handleDateChange = (text: string) => {
-    if (Platform.OS === 'web') {
-      if (text.includes('-')) {
-        const [y, m, d] = text.split('-');
-        setDate(`${d}/${m}/${y}`);
-      } else {
-        setDate(text);
-      }
-    } else {
-      let formatted = text.replace(/\D/g, '');
-      if (formatted.length > 2) formatted = formatted.replace(/^(\d{2})(\d)/, '$1/$2');
-      if (formatted.length > 5) formatted = formatted.replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3');
-      setDate(formatted.substring(0, 10));
+  // 🟢 Manipulador do DatePicker Nativo
+  const handleDateChange = (event: any, selectedDate?: Date) => {
+    setShowDatePicker(Platform.OS === 'ios');
+    if (selectedDate) {
+      setDateValue(selectedDate);
+      const dia = String(selectedDate.getDate()).padStart(2, '0');
+      const mes = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const ano = selectedDate.getFullYear();
+      setDate(`${dia}/${mes}/${ano}`);
     }
   };
 
-  // ==========================================
-  // 📊 CÁLCULOS DO PAINEL
-  // ==========================================
   const totalEntradas = transactionsList
     .filter(t => t.type?.toUpperCase() === 'RECEITA')
     .reduce((acc, t) => acc + (t.amount || 0), 0);
@@ -162,7 +173,6 @@ export default function FinancesScreen() {
 
   const saldoLíquido = totalEntradas - totalSaidas;
 
-  // Ordena por data (Mais recente primeiro)
   const sortedTransactions = [...transactionsList].sort((a, b) => {
     const dateA = a.dateString?.split('/').reverse().join('') || '';
     const dateB = b.dateString?.split('/').reverse().join('') || '';
@@ -182,35 +192,83 @@ export default function FinancesScreen() {
 
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Descrição do Lançamento</Label>
-          <Input placeholder="Ex: Venda de caixa, Compra de adubo..." value={description} onChangeText={setDescription} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
-        </YStack>
-
-        <YStack space="$1">
-          <Label color="$grafite" fontWeight="600" fontSize="$2">Data da Transação</Label>
           <Input 
-            {...(Platform.OS === 'web' ? { type: 'date' } as any : {})}
-            placeholder="DD/MM/YYYY" 
-            value={Platform.OS === 'web' && date ? date.split('/').reverse().join('-') : date} 
-            onChangeText={handleDateChange} 
-            keyboardType="numeric"
+            placeholder="Ex: Venda de caixa, Compra de adubo..." 
+            placeholderTextColor="#A0A0A0"
+            value={description} 
+            onChangeText={setDescription} 
             backgroundColor="$inputBg" 
             color="$grafite" 
             borderRadius="$4" 
-            justifyContent="center"
-            alignItems="center"
-            paddingVertical={Platform.OS === 'web' ? 8 : undefined}
           />
+        </YStack>
+
+        {/* 🟢 DATEPICKER NATIVO */}
+        <YStack space="$1">
+          <Label color="$grafite" fontWeight="600" fontSize="$2">Data da Transação</Label>
+          {Platform.OS === 'web' ? (
+            <Input 
+              type="date" 
+              value={date ? date.split('/').reverse().join('-') : ''} 
+              onChangeText={(t) => {
+                if (t.includes('-')) {
+                  const [y, m, d] = t.split('-');
+                  setDate(`${d}/${m}/${y}`);
+                } else setDate(t);
+              }}
+              backgroundColor="$inputBg" 
+              color="$grafite" 
+              borderRadius="$4" 
+            />
+          ) : (
+            <>
+              <Button 
+                backgroundColor="$inputBg" 
+                color="$grafite" 
+                borderRadius="$4" 
+                justifyContent="flex-start"
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Text color="$grafite">{date || 'Selecione a data'}</Text>
+              </Button>
+              {showDatePicker && (
+                <DateTimePicker
+                  value={dateValue}
+                  mode="date"
+                  display="default"
+                  onChange={handleDateChange}
+                />
+              )}
+            </>
+          )}
         </YStack>
 
         <XStack space="$3">
           <YStack flex={1} space="$1">
             <Label color="$grafite" fontWeight="600" fontSize="$2">Categoria</Label>
-            <Input placeholder="Ex: Insumos" value={category} onChangeText={setCategory} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
+            <Input 
+              placeholder="Ex: Insumos" 
+              placeholderTextColor="#A0A0A0"
+              value={category} 
+              onChangeText={setCategory} 
+              backgroundColor="$inputBg" 
+              color="$grafite" 
+              borderRadius="$4" 
+            />
           </YStack>
 
           <YStack flex={1} space="$1">
             <Label color="$grafite" fontWeight="600" fontSize="$2">Valor (R$)</Label>
-            <Input placeholder="Ex: 450.00" value={valueStr} onChangeText={setValueStr} keyboardType="numeric" backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
+            <Input 
+              placeholder="Ex: 450.00" 
+              placeholderTextColor="#A0A0A0"
+              value={valueStr} 
+              onChangeText={setValueStr} 
+              keyboardType="numeric" 
+              backgroundColor="$inputBg" 
+              color="$grafite" 
+              borderRadius="$4" 
+            />
           </YStack>
         </XStack>
 
@@ -247,7 +305,7 @@ export default function FinancesScreen() {
           {/* Cards de Métricas Rápidas */}
           {(!isDesktop && showMobileForm) ? null : (
             <XStack space="$3" flexWrap="wrap" width="100%">
-              <Card flex={1} minWidth={180} backgroundColor="white" padding="$4" borderRadius="$4" elevation="$1" mb="$2">
+              <Card flex={1} minWidth={180} backgroundColor="white" padding="$4" borderRadius="$4" elevation={2} mb="$2">
                 <Text color="$gray10" fontSize="$1" fontWeight="600">SALDO LÍQUIDO GERAL</Text>
                 <Text color={saldoLíquido >= 0 ? '#2E6930' : '#E05A47'} fontSize="$5" fontWeight="800">
                   R$ {saldoLíquido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -257,7 +315,7 @@ export default function FinancesScreen() {
           )}
 
           {(!isDesktop && showMobileForm) && (
-            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1">
+            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation={2}>
               <Text color="$grafite" fontSize="$4" fontWeight="700" marginBottom="$2">
                 {editingTxId ? 'Editar Movimento' : 'Novo Movimento'}
               </Text>
@@ -270,7 +328,7 @@ export default function FinancesScreen() {
               <Text color="$grafite" fontSize="$3" fontWeight="700">Extrato Financeiro</Text>
               
               {sortedTransactions.length === 0 && (
-                <Card backgroundColor="white" padding="$5" borderRadius="$4" alignItems="center">
+                <Card backgroundColor="white" padding="$5" borderRadius="$4" alignItems="center" elevation={1}>
                   <Text color="$gray10" fontWeight="600">Nenhuma movimentação registrada.</Text>
                 </Card>
               )}
@@ -278,7 +336,7 @@ export default function FinancesScreen() {
               {sortedTransactions.map((t) => {
                 const isReceita = t.type?.toUpperCase() === 'RECEITA';
                 return (
-                  <Card key={t.id} backgroundColor="white" padding="$4" borderRadius="$4" elevation="$1" mb="$2">
+                  <Card key={t.id} backgroundColor="white" padding="$4" borderRadius="$4" elevation={2} mb="$2">
                     <YStack space="$3">
                       <XStack justifyContent="space-between" alignItems="flex-start" space="$3">
                         <XStack space="$3" alignItems="center" flex={1}>

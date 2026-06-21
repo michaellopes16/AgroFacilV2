@@ -1,6 +1,5 @@
-// src/app/(main)/(tabs)/properties.tsx
 import { Edit3, Landmark, MapPin, Plus, Trash2, Trees } from '@tamagui/lucide-icons-2';
-import * as Crypto from 'expo-crypto';
+import * as Crypto from 'expo-crypto'; // 🟢 A IMPORTAÇÃO QUE ESTAVA FALTANDO!
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
@@ -71,7 +70,7 @@ export default function PropertiesScreen() {
     setLocation(item.locationDescription || '');
     setArea(item.area || '');
     setCrops(item.activeCrops || '');
-    setShowMobileForm(true); // Força a exibição se estiver no mobile
+    setShowMobileForm(true); 
   };
 
   // 🟢 AÇÃO: Salvar ou Atualizar Propriedade
@@ -83,7 +82,7 @@ export default function PropertiesScreen() {
         if (editingPropertyId) {
           // 🟢 ATUALIZAÇÃO NATIVA
           const itemToUpdate = await database.get<Property>('properties').find(editingPropertyId);
-          await itemToUpdate.update((prop) => {
+          await itemToUpdate.update((prop: any) => {
             prop.name = name.trim();
             prop.locationDescription = location.trim();
             prop.area = area.trim() || 'Não informada';
@@ -91,8 +90,8 @@ export default function PropertiesScreen() {
             prop._raw.updated_at = Date.now();
           });
         } else {
-          // 🟢 CRIAÇÃO NATIVA
-          await database.get<Property>('properties').create((prop) => {
+          // 🟢 CRIAÇÃO NATIVA (Com UUID obrigatório para o Postgres)
+          await database.get<Property>('properties').create((prop: any) => {
             prop._raw.id = Crypto.randomUUID(); 
             prop._raw.created_at = Date.now();
             prop._raw.updated_at = Date.now();
@@ -136,7 +135,6 @@ export default function PropertiesScreen() {
     }
   };
 
-  // 🟢 AJUSTE DE FOCO: Mudou de Componente Funcional para Função Auxiliar de Renderização
   const renderFormFields = () => (
     <YStack space="$3">
       <YStack>
@@ -192,7 +190,7 @@ export default function PropertiesScreen() {
 
           {/* FORMULÁRIO RESPONSIVO EM CARD (MOBILE) */}
           {(!isDesktop && showMobileForm) && (
-            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1" mt="$1">
+            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation={2} mt="$1">
               <Text color="$grafite" fontSize="$4" fontWeight="700" marginBottom="$3">
                 {editingPropertyId ? 'Editar Área' : 'Nova Propriedade'}
               </Text>
@@ -208,7 +206,7 @@ export default function PropertiesScreen() {
                 const propCrops = item.activeCrops || 'Nenhuma cultura registrada';
 
                 return (
-                  <Card key={item.id} backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1" mt="$2">
+                  <Card key={item.id} backgroundColor="white" padding="$5" borderRadius="$4" elevation={2} mt="$2">
                     <XStack justifyContent="space-between" alignItems="flex-start" mb="$2">
                       <XStack space="$3" alignItems="center" flex={1}>
                         <YStack backgroundColor="$inputBg" padding="$2.5" borderRadius="$4">
@@ -223,7 +221,6 @@ export default function PropertiesScreen() {
                         </YStack>
                       </XStack>
                       
-                      {/* 🟢 BOTÕES DE EXCLUSÃO E EDICÃO CONECTADOS */}
                       <XStack space="$2">
                         <Button 
                           size="$3" 

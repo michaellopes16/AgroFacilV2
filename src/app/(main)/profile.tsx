@@ -2,12 +2,21 @@ import { Edit3, LogOut, Plus, Save, Trash2, TreePine, User } from '@tamagui/luci
 import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Button, Card, Input, Label, Text, XStack, YStack } from 'tamagui';
 
 import { Crop, database, Property } from '@/model/database';
 import { sincronizarBanco } from '@/model/sync';
+
+// 🟢 Matriz Oficial de Fenofases (A mesma da Home)
+const FENOFASE_OPCOES = [
+  { id: 'poda', name: 'Poda de Frutificação Realizada Hoje (Marco Zero)', dapInicio: 0 },
+  { id: 'brotacao', name: 'Fase 1: Brotação e Crescimento Vegetativo', dapInicio: 14 },
+  { id: 'antese', name: 'Fase 2: Florescimento (Antese)', dapInicio: 56 },
+  { id: 'queda_fruto', name: 'Fase 3: Queda Fisiológica/Frutos Jovens', dapInicio: 112 },
+  { id: 'maturacao', name: 'Fase 7: Início da Maturação de Frutos', dapInicio: 172 },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -25,11 +34,16 @@ export default function ProfileScreen() {
 
   const [talhoes, setTalhoes] = useState<Crop[]>([]);
   
-  // 🟢 Estados do Formulário de Roças
+  // Estados do Formulário de Roças
   const [editingTalhaoId, setEditingTalhaoId] = useState<string | null>(null);
   const [newTalhaoName, setNewTalhaoName] = useState('');
   const [newTalhaoCulture, setNewTalhaoCulture] = useState<string>('goiaba');
   const [newTalhaoSize, setNewTalhaoSize] = useState('');
+  const [newTalhaoFenofaseId, setNewTalhaoFenofaseId] = useState('poda'); // 🟢 Estado da Fenofase
+
+  const fenoFaseNomeSelecionado = useMemo(() => {
+    return FENOFASE_OPCOES.find(f => f.id === newTalhaoFenofaseId)?.name || 'Selecione a fase...';
+  }, [newTalhaoFenofaseId]);
 
   useEffect(() => {
     async function inicializarDadosPerfil() {
@@ -88,6 +102,7 @@ export default function ProfileScreen() {
     setNewTalhaoName('');
     setNewTalhaoCulture('goiaba');
     setNewTalhaoSize('');
+    setNewTalhaoFenofaseId('poda');
   };
 
   const handleEditTalhaoClick = (t: Crop) => {
@@ -95,6 +110,10 @@ export default function ProfileScreen() {
     setNewTalhaoName(t.title || '');
     setNewTalhaoCulture(t.culture || 'goiaba');
     setNewTalhaoSize(t.plantCount ? t.plantCount.toString() : '');
+    
+    // Tenta encontrar o ID da fenofase através do nome salvo
+    const matchedPhase = FENOFASE_OPCOES.find(f => f.name === t.phase);
+    setNewTalhaoFenofaseId(matchedPhase ? matchedPhase.id : 'poda');
   };
 
   const handleSaveTalhao = async () => {
@@ -106,13 +125,58 @@ export default function ProfileScreen() {
     try {
       const timestampAtual = Date.now();
       const plantCountNum = parseInt(newTalhaoSize.replace(/\D/g, ''), 10) || 0;
+      
+      let phaseChanged = false;
+
+      // Verifica se a fenofase foi alterada para disparar a automação de tarefas
+      if (editingTalhaoId) {
+        const talhaoAtual = await database.get<Crop>('crops').find(editingTalhaoId);
+        if (talhaoAtual.phase !== fenoFaseNomeSelecionado) phaseChanged = true;
+      } else {
+        phaseChanged = true;
+      }
+
+      // 🟢 Lógica de Automação de Tarefas
+      const fenoFaseEscolhida = FENOFASE_OPCOES.find(f => f.id === newTalhaoFenofaseId);
+      const dapAtual = fenoFaseEscolhida ? fenoFaseEscolhida.dapInicio : 0;
+      
+      const calcularDataPeloDapAlvo = (dapAlvo: number) => {
+        const diasAteAtividade = dapAlvo - dapAtual;
+        const dataAlvo = new Date();
+        dataAlvo.setDate(dataAlvo.getDate() + diasAteAtividade);
+        return dataAlvo.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      };
+
+      const listaManejosAutomatizados: Array<{ title: string; dapAlvo: number }> = [];
+
+      if (newTalhaoCulture === 'goiaba') {
+        if (14 >= dapAtual) listaManejosAutomatizados.push({ title: `Análise de Solo: Coleta de amostras (${newTalhaoName})`, dapAlvo: 14 });
+        if (30 >= dapAtual) listaManejosAutomatizados.push({ title: `Fertilizante de Cobertura Foliar: Zinco e Boro (${newTalhaoName})`, dapAlvo: 30 });
+        if (37 >= dapAtual) listaManejosAutomatizados.push({ title: `Repetição Foliar Semanal: Zinco e Boro (${newTalhaoName})`, dapAlvo: 37 });
+        if (70 >= dapAtual) listaManejosAutomatizados.push({ title: `Tratamento Fitossanitário: Cúprico contra Ferrugem (${newTalhaoName})`, dapAlvo: 84 });
+        if (112 >= dapAtual) {
+          listaManejosAutomatizados.push({ title: `Adubação KCl Fase I (200g/planta) - ${newTalhaoName}`, dapAlvo: 112 });
+          listaManejosAutomatizados.push({ title: `Adubação KCl Fase II (150g/planta) - ${newTalhaoName}`, dapAlvo: 112 + 27 });
+          listaManejosAutomatizados.push({ title: `Adubação KCl Fase III (50g/planta) - ${newTalhaoName}`, dapAlvo: 112 + 27 + 27 });
+        }
+        if (120 >= dapAtual) listaManejosAutomatizados.push({ title: `Manejo: Ensacamento físico dos frutos jovens (${newTalhaoName})`, dapAlvo: 120 });
+        if (182 >= dapAtual) {
+          listaManejosAutomatizados.push({ title: `Colheita Comercial: Início do recolhimento (${newTalhaoName})`, dapAlvo: 182 });
+          listaManejosAutomatizados.push({ title: `Poda de Limpeza e Condução pós-colheita (${newTalhaoName})`, dapAlvo: 205 });
+        }
+      } else {
+        listaManejosAutomatizados.push({ title: `Manejo Padrão: Inspeção fitossanitária e rega (${newTalhaoName})`, dapAlvo: dapAtual + 15 });
+        listaManejosAutomatizados.push({ title: `Trato Cultural: Adubação NPK de manutenção (${newTalhaoName})`, dapAlvo: dapAtual + 45 });
+      }
 
       await database.write(async () => {
+        // Salva a Roça
         if (editingTalhaoId) {
           const talhaoToUpdate = await database.get<Crop>('crops').find(editingTalhaoId);
           await talhaoToUpdate.update((crop: any) => {
             crop.title = newTalhaoName.trim();
             crop.culture = newTalhaoCulture;
+            crop.phase = fenoFaseNomeSelecionado;
             crop.plantCount = plantCountNum;
             crop.updatedAt = timestampAtual;
           });
@@ -123,14 +187,34 @@ export default function ProfileScreen() {
             novoCultivo.propertyId = propertyRecord?.id || '22222222-2222-2222-2222-222222222222';
             novoCultivo.title = newTalhaoName.trim();
             novoCultivo.culture = newTalhaoCulture;
-            novoCultivo.phase = 'Implantação';
+            novoCultivo.phase = fenoFaseNomeSelecionado;
             novoCultivo.progress = 0.0;
             novoCultivo.plantCount = plantCountNum;
             novoCultivo.createdAt = timestampAtual;
             novoCultivo.updatedAt = timestampAtual;
           });
         }
+
+        // Se a fase for diferente, desdobra as novas tarefas na agenda
+        if (phaseChanged) {
+          for (const manejo of listaManejosAutomatizados) {
+            await database.get('tasks').create((novaTarefa: any) => {
+              novaTarefa._raw.id = Crypto.randomUUID();
+              novaTarefa.userId = currentUserId; 
+              novaTarefa.title = manejo.title;
+              novaTarefa.culture = newTalhaoCulture;
+              novaTarefa.status = 'Pendente';
+              novaTarefa.dateString = calcularDataPeloDapAlvo(manejo.dapAlvo); 
+              novaTarefa.createdAt = timestampAtual;
+              novaTarefa.updatedAt = timestampAtual;
+            });
+          }
+        }
       });
+
+      if (phaseChanged && editingTalhaoId) {
+        if (Platform.OS !== 'web') Alert.alert("Sucesso", "Fenofase alterada. Uma nova agenda de tratos culturais foi inserida em suas tarefas pendentes.");
+      }
 
       resetTalhaoForm();
       sincronizarBanco(currentUserId).catch((err) => console.error(err));
@@ -224,7 +308,7 @@ export default function ProfileScreen() {
             </Button>
           </XStack>
 
-          <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1" mb="$2">
+          <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation={2} mb="$2">
             <YStack space="$4">
               <XStack space="$2" alignItems="center" borderBottomWidth={1} borderColor="#F4F4F4" paddingBottom="$2">
                 <User size={18} color="#3F4E39" />
@@ -259,7 +343,7 @@ export default function ProfileScreen() {
             </YStack>
           </Card>
 
-          <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1">
+          <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation={2}>
             <YStack space="$4">
               <XStack space="$2" alignItems="center" borderBottomWidth={1} borderColor="#F4F4F4" paddingBottom="$2">
                 <TreePine size={18} color="#3F4E39" />
@@ -282,6 +366,34 @@ export default function ProfileScreen() {
                   </YStack>
                 </XStack>
 
+                {/* 🟢 Lista Direta de Fenofases (Substitui o Select/Sheet quebrado) */}
+                <YStack space="$1.5" mb="$2">
+                  <Label fontSize="$1" color="$gray10" fontWeight="600">Fenofase Atual</Label>
+                  <YStack space="$2" mt="$1">
+                    {FENOFASE_OPCOES.map((item) => (
+                      <Button
+                        key={item.id}
+                        size="$3"
+                        justifyContent="flex-start"
+                        backgroundColor={newTalhaoFenofaseId === item.id ? '#3F4E39' : 'white'}
+                        borderColor={newTalhaoFenofaseId === item.id ? '#3F4E39' : '#E6DEC9'}
+                        borderWidth={1}
+                        onPress={() => setNewTalhaoFenofaseId(item.id)}
+                        borderRadius="$4"
+                      >
+                        <Text 
+                          color={newTalhaoFenofaseId === item.id ? 'white' : '$grafite'} 
+                          fontSize="$2" 
+                          fontWeight={newTalhaoFenofaseId === item.id ? "700" : "500"}
+                          flexShrink={1}
+                        >
+                          {item.name}
+                        </Text>
+                      </Button>
+                    ))}
+                  </YStack>
+                </YStack>
+
                 <XStack justifyContent="space-between" alignItems="center" marginTop="$1" flexWrap="wrap" gap="$3">
                   <XStack space="$2">
                     <Button size="$2.5" bg={newTalhaoCulture === 'goiaba' ? '#3F4E39' : 'white'} color={newTalhaoCulture === 'goiaba' ? 'white' : '$grafite'} onPress={() => setNewTalhaoCulture('goiaba')} borderRadius="$4">Goiaba</Button>
@@ -302,29 +414,16 @@ export default function ProfileScreen() {
                 </XStack>
               </YStack>
 
-              {/* 🟢 Lista de talhões com responsividade aprimorada */}
               <YStack space="$2" marginTop="$2">
                 {talhoes.map((t) => (
-                  <XStack 
-                    mb="$2" 
-                    key={t.id} 
-                    backgroundColor="white" 
-                    borderWidth={1} 
-                    borderColor="#E6DEC9" 
-                    padding="$3" 
-                    borderRadius="$4" 
-                    justifyContent="space-between" 
-                    alignItems="center"
-                    flexWrap="wrap"
-                    gap="$3"
-                  >
+                  <XStack mb="$2" key={t.id} backgroundColor="white" borderWidth={1} borderColor="#E6DEC9" padding="$3" borderRadius="$4" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="$3">
                     <YStack space="$2" flex={1} minWidth={200}>
                       <Text color="$grafite" fontWeight="700" fontSize="$3">{t.title}</Text>
                       <XStack alignItems="center" flexWrap="wrap" gap="$2">
                         <Text color="$oliva" fontWeight="600" fontSize="$1" backgroundColor="$inputBg" paddingHorizontal={6} paddingVertical={2} borderRadius={4}>
                           {t.culture ? t.culture.charAt(0).toUpperCase() + t.culture.slice(1) : 'Cultura'}
                         </Text>
-                        <Text color="$gray10" fontSize="$1">Fase: {t.phase}</Text>
+                        <Text color="$gray10" fontSize="$1">Fase: <Text fontWeight="700" color="$brandGreen">{t.phase}</Text></Text>
                         {t.plantCount ? <Text color="$gray10" fontSize="$1">• {t.plantCount} Plantas</Text> : null}
                       </XStack>
                     </YStack>

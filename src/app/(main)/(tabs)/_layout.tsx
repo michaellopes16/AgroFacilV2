@@ -10,6 +10,7 @@ import { Button } from 'tamagui';
 import { database } from '@/model/database';
 import { Q } from '@nozbe/watermelondb';
 import * as SecureStore from 'expo-secure-store';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categorizarData } from './alerts';
 
 const AlertsContext = createContext({
@@ -22,6 +23,7 @@ export const useAlertsBadge = () => useContext(AlertsContext);
 export default function TabsLayout() {
   const [alertsCount, setAlertsCount] = useState(0);
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   
   const { width } = useWindowDimensions();
   const isMobile = width < 1024;
@@ -76,12 +78,12 @@ export default function TabsLayout() {
           tabBarActiveTintColor: '#3F4E39',   
           tabBarInactiveTintColor: '#A0A0A0', 
           tabBarStyle: {
-            backgroundColor: 'white',
+            backgroundColor: '#FFFFFF',
             borderTopWidth: 1,
-            borderTopColor: '#E6DEC9',
-            paddingBottom: 5,
+            borderTopColor: '#F4F4F4',
             paddingTop: 5,
-            height: 60,
+            height: Platform.OS === 'android' ? 65 + insets.bottom : 65,
+            paddingBottom: Platform.OS === 'android' ? insets.bottom + 5 : 5,
           },
           tabBarLabelStyle: {
             fontSize: 12,

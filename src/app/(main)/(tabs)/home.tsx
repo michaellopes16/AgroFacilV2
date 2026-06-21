@@ -1,15 +1,15 @@
-// src/app/(main)/(tabs)/home.tsx
-import { Activity, BarChart3, Check, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CloudSun, Cpu, DollarSign, FileText, Home, Landmark, Map, Plus, User } from '@tamagui/lucide-icons-2';
+import { Activity, BarChart3, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, CloudSun, Cpu, DollarSign, FileText, Home, Info, Landmark, Map, Plus, Sprout, User } from '@tamagui/lucide-icons-2';
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
-import { Adapt, Button, Card, Dialog, Input, Select, Sheet, Text, XStack, YStack } from 'tamagui';
+import { Button, Card, Dialog, Input, Text, XStack, YStack } from 'tamagui';
 
 import { Crop, database, Task } from '@/model/database';
 import { sincronizarBanco } from '@/model/sync';
+import { sincronizarNotificacoesDeManejo } from '@/services/notifications';
 import { Q } from '@nozbe/watermelondb';
 
 const GPS_FALLBACK_LAT = -7.2341; 
@@ -37,12 +37,17 @@ export default function HomeScreen() {
   const [todayTasks, setTodayTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Estados para o Modal de Novo Plantio
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newCropTitle, setNewCropTitle] = useState('');
   const [newCropCulture, setNewCropCulture] = useState('goiaba');
   const [newCropFenofaseId, setNewCropFenofaseId] = useState('poda'); 
   const [newCropProgress, setNewCropProgress] = useState<number>(5); 
   const [newCropPlantCount, setNewCropPlantCount] = useState<string>(''); 
+
+  // Estados para o Modal de Detalhes da Roça
+  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const [selectedCrop, setSelectedCrop] = useState<Crop | null>(null);
 
   const [weatherData, setWeatherData] = useState({
     cidade: 'Carregando...',
@@ -110,10 +115,9 @@ export default function HomeScreen() {
         const idProp = await garantirPropriedadeExistente(idUsuarioLogado);
         setPropertyId(idProp);
 
-        // 🟢 SOLUÇÃO: Força o download das Tasks e Plantios da nuvem assim que abrir o app
         sincronizarBanco(idUsuarioLogado)
           .then(() => console.log('✅ Home: Sincronização automática concluída'))
-          .catch(err => console.error('❌ Home: Erro na sincronização:', err));
+          .catch(err => console.warn('⚠️ Home: Sincronização offline. Banco de dados não alcançado.'));
 
       } catch (err) {
         console.error(err);
@@ -161,9 +165,11 @@ export default function HomeScreen() {
     });
     const tasksQuery = database.get<Task>('tasks').query(Q.where('user_id', userId), Q.where('status', Q.notEq('Concluído')));
     const tasksSubscription = tasksQuery.observe().subscribe({
-      next: (tasksList) => { setTodayTasks(tasksList); }
+      next: (tasksList) => { 
+        setTodayTasks(tasksList); 
+        sincronizarNotificacoesDeManejo(tasksList).catch(console.warn);
+      }
     });
-    console.debug('[TASK]:', tasksQuery);
     return () => { cropsSubscription.unsubscribe(); tasksSubscription.unsubscribe(); };
   }, [userId]);
 
@@ -256,7 +262,7 @@ export default function HomeScreen() {
       setNewCropProgress(5); 
 
       setTimeout(() => {
-        sincronizarBanco(idUsuarioAtual).catch((err) => console.error('Erro sync:', err));
+        sincronizarBanco(idUsuarioAtual).catch((err) => console.warn('Erro sync offline:', err));
       }, 500);
 
     } catch (error: any) {
@@ -265,7 +271,13 @@ export default function HomeScreen() {
     }
   };
 
-  const proximaAtividade = todayTasks[0];
+  const formatarData = (timestamp: number) => {
+    if (!timestamp) return 'Sem data';
+    const d = new Date(timestamp);
+    return d.toLocaleDateString('pt-BR');
+  };
+
+  const proximaAtividade = todayTasks.length > 0 ? todayTasks[0] : null;
 
   return (
     <XStack flex={1} backgroundColor="#F3EBDE">
@@ -291,8 +303,8 @@ export default function HomeScreen() {
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <YStack space="$6" width="100%" maxWidth={isDesktop ? 900 : undefined} alignSelf="center">
           
-          <XStack flexDirection={isRetrato ? 'column' : 'row'} width="100%" height="20%" alignItems="stretch">
-            <Card flex={1} backgroundColor="white" padding="$5" mr={isRetrato ? 0 : "$3"} mb="$3" borderRadius="$4" elevation="$1">
+          <XStack flexDirection={isRetrato ? 'column' : 'row'} width="100%" minHeight={120} alignItems="stretch">
+            <Card flex={1} backgroundColor="white" padding="$5" mr={isRetrato ? 0 : "$3"} mb="$3" borderRadius="$4" elevation={2}>
               <XStack justifyContent="space-between" alignItems="center" width="100%">
                 <YStack space="$2">
                   <Text color="$gray10" fontSize="$2" fontWeight="600">{weatherData.cidade}</Text>
@@ -303,7 +315,7 @@ export default function HomeScreen() {
               </XStack>
             </Card>
 
-            <Card flex={1} backgroundColor="white" padding="$5" mb="$3" borderRadius="$4" elevation="$1">
+            <Card flex={1} backgroundColor="white" padding="$5" mb="$3" borderRadius="$4" elevation={2}>
               <XStack justifyContent="space-between" alignItems="center">
                 <YStack flex={1} space="$2">
                   <Text color="$gray10" fontSize="$2" fontWeight="600">MANEJOS PENDENTES</Text>
@@ -319,7 +331,7 @@ export default function HomeScreen() {
 
           <YStack width="100%" mt="$2">
             <Text color="$grafite" fontSize="$5" fontWeight="700" letterSpacing={0.3}>Sua Agenda Automática de Manejos</Text>
-            <Card backgroundColor="white" padding="$5" mt="$3" mb="$2" borderRadius="$4" elevation="$1" width="100%">
+            <Card backgroundColor="white" padding="$5" mt="$3" mb="$2" borderRadius="$4" elevation={2} width="100%">
               <YStack space="$2" width="100%">
                 {todayTasks.length === 0 ? (
                   <Text color="$gray10" fontSize="$3" textAlign="center" py="$2">Nenhum manejo agendado localmente.</Text>
@@ -327,11 +339,13 @@ export default function HomeScreen() {
                   todayTasks.slice(0, 5).map((task) => (
                     <XStack key={task.id} justifyContent="space-between" alignItems="center" paddingVertical="$2" borderBottomWidth={1} borderColor="#F0E8D5" flexWrap="wrap" gap="$2">
                       <YStack space="$1" style={{ flex: 1, minWidth: isRetrato ? '100%' : 220 }}>
-                        <Text color="$grafite" fontWeight="700" fontSize="$3.5" style={{ wordBreak: 'break-word' }}>{task.title}</Text>
+                        {/* 🟢 CORREÇÃO: fontSize="$3.5" substituído por fontSize="$4" */}
+                        <Text color="$grafite" fontWeight="700" fontSize="$4" style={{ wordBreak: 'break-word' }}>{task.title}</Text>
                         <Text color="$gray10" fontSize="$2">Cultura vinculada: <Text fontWeight="600" color="$oliva">{task.culture.toUpperCase()}</Text></Text>
                       </YStack>
                       <YStack backgroundColor="$inputBg" paddingHorizontal={10} paddingVertical={5} borderRadius={4} minWidth={100} alignItems="center">
-                        <Text color="$terracota" fontWeight="700" fontSize="$2.5">{task.dateString}</Text>
+                        {/* 🟢 CORREÇÃO: fontSize="$2.5" substituído por fontSize="$3" */}
+                        <Text color="$terracota" fontWeight="700" fontSize="$3">{task.dateString}</Text>
                       </YStack>
                     </XStack>
                   ))
@@ -360,7 +374,6 @@ export default function HomeScreen() {
                         <Input placeholder="Ex: Quadra Norte - Goiabeira Paluma" value={newCropTitle} onChangeText={setNewCropTitle} backgroundColor="$inputBg" color="$grafite" borderColor="$inputBorder" />
                       </YStack>
 
-                      {/* Campo novo de Quantidade de Plantas */}
                       <YStack space="$1.5">
                         <Text color="$grafite" fontWeight="600" fontSize="$3">Quantidade de Plantas</Text>
                         <Input placeholder="Ex: 155" value={newCropPlantCount} onChangeText={setNewCropPlantCount} keyboardType="numeric" backgroundColor="$inputBg" color="$grafite" borderColor="$inputBorder" />
@@ -376,39 +389,36 @@ export default function HomeScreen() {
 
                       <YStack space="$1.5">
                         <Text color="$grafite" fontWeight="600" fontSize="$3">Fenofase Identificada no Cadastro</Text>
-                        <Select id="fenofase-select" value={newCropFenofaseId} onValueChange={setNewCropFenofaseId}>
-                          <Select.Trigger width="100%" iconAfter={ChevronDown} backgroundColor="$inputBg">
-                            <Select.Value color="$grafite" fontWeight="600">{fenoFaseNomeSelecionado}</Select.Value>
-                          </Select.Trigger>
-                          <Adapt platform="touch">
-                            <Sheet modal dismissOnSnapToBottom animation="quick">
-                              <Sheet.Frame backgroundColor="white" padding="$4">
-                                <Sheet.ScrollView><Adapt.Contents /></Sheet.ScrollView>
-                              </Sheet.Frame>
-                              <Sheet.Overlay backgroundColor="rgba(0,0,0,0.5)" />
-                            </Sheet>
-                          </Adapt>
-                          <Select.Content backgroundColor="white" borderRadius="$3" elevation="$2">
-                            <Select.Viewport minWidth={200}>
-                              <Select.Group space="$1">
-                                {FENOFASE_OPCOES.map((item, index) => (
-                                  <Select.Item index={index} key={item.id} value={item.id}>
-                                    <Select.ItemText color="$grafite" fontWeight="500">{item.name}</Select.ItemText>
-                                    <Select.ItemIndicator marginLeft="auto">
-                                      <Check size={16} color="$brandGreen" />
-                                    </Select.ItemIndicator>
-                                  </Select.Item>
-                                ))}
-                              </Select.Group>
-                            </Select.Viewport>
-                          </Select.Content>
-                        </Select>
+                        <YStack space="$2" mt="$1">
+                          {FENOFASE_OPCOES.map((item) => (
+                            <Button
+                              key={item.id}
+                              size="$3"
+                              justifyContent="flex-start"
+                              backgroundColor={newCropFenofaseId === item.id ? '#3F4E39' : 'white'}
+                              borderColor={newCropFenofaseId === item.id ? '#3F4E39' : '#E6DEC9'}
+                              borderWidth={1}
+                              onPress={() => setNewCropFenofaseId(item.id)}
+                              borderRadius="$4"
+                            >
+                              <Text 
+                                color={newCropFenofaseId === item.id ? 'white' : '$grafite'} 
+                                fontSize="$2" 
+                                fontWeight={newCropFenofaseId === item.id ? "700" : "500"}
+                                flexShrink={1}
+                              >
+                                {item.name}
+                              </Text>
+                            </Button>
+                          ))}
+                        </YStack>
                       </YStack>
+                      
                     </YStack>
                     
                     <XStack space="$3" justifyContent="flex-end" marginTop="$4">
                       <Dialog.Close asChild><Button bg="$inputBg" mr="$2" color="$grafite">Cancelar</Button></Dialog.Close>
-                      <Button bg="$brandGreen" color="white" fontWeight="700" onPress={handleSaveNewCrop}>Instanciar e Desdobrar Cronograma</Button>
+                      <Button bg="$brandGreen" color="white" fontWeight="700" onPress={handleSaveNewCrop}>Instanciar e Desdobrar</Button>
                     </XStack>
                   </Dialog.Content>
                 </Dialog.Portal>
@@ -416,32 +426,114 @@ export default function HomeScreen() {
             </XStack>
             
             <YStack mt="$3">
-              {!loading && activeCrops.map((crop) => (
-                <Card key={crop.id} mt="$3" backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1" flexWrap="wrap" onPress={() => router.push(`/crops/${crop.id}`)}>
-                  <XStack justifyContent="space-between" alignItems="center" space="$4">
-                    <XStack space="$4" alignItems="center" flex={1}>
-                      <Image source={require('../../../assets/logo.png')} style={{ width: 48, height: 48 }} resizeMode="contain" />
-                      <YStack space="$3" flex={1}>
-                        <YStack space="$1">
+              {loading ? (
+                <Text color="$gray10" fontSize="$3" textAlign="center">Carregando plantios...</Text>
+              ) : activeCrops.length === 0 ? (
+                <Text color="$gray10" fontSize="$3" textAlign="center">Nenhum plantio cadastrado ativo.</Text>
+              ) : (
+                activeCrops.map((crop) => (
+                  <Card 
+                    key={crop.id} 
+                    mt="$3" 
+                    backgroundColor="white" 
+                    padding="$5" 
+                    borderRadius="$4" 
+                    elevation={2} 
+                    onPress={() => {
+                      setSelectedCrop(crop);
+                      setIsDetailsModalOpen(true);
+                    }}
+                    pressStyle={{ opacity: 0.8 }}
+                  >
+                    <XStack justifyContent="space-between" alignItems="center" space="$4">
+                      <XStack space="$4" alignItems="center" flex={1}>
+                        <Image source={require('../../../assets/logo.png')} style={{ width: 48, height: 48 }} resizeMode="contain" />
+                        <YStack space="$2" flex={1}>
                           <Text color="$grafite" fontWeight="700" fontSize="$4">{crop.title}</Text>
-                          <XStack space="$3" alignItems="center" flexWrap="wrap" mt="$1">
-                            <Text color="$oliva" fontWeight="600" fontSize="$2" backgroundColor="$inputBg" paddingHorizontal={10} paddingVertical={3} borderRadius={4}>
-                              {crop.culture.toUpperCase()}
-                            </Text>
-                            <Text color="$gray10" flexWrap="wrap" fontSize="$2" style={{ flex: 1 }}>Estádio: <Text fontWeight="700" color="$brandGreen">{crop.phase}</Text></Text>
+                          <XStack space="$3" alignItems="center" flexWrap="wrap">
+                            <YStack backgroundColor="$inputBg" paddingHorizontal={10} paddingVertical={3} borderRadius={4}>
+                              <Text color="$oliva" fontWeight="600" fontSize="$2">{crop.culture.toUpperCase()}</Text>
+                            </YStack>
+                            <Text color="$gray10" fontSize="$2">Estádio: <Text fontWeight="700" color="$brandGreen">{crop.phase}</Text></Text>
                           </XStack>
                         </YStack>
-                      </YStack>
+                      </XStack>
+                      <ChevronRight size={22} color="#A0A0A0" />
                     </XStack>
-                    <ChevronRight size={22} color="#A0A0A0" />
-                  </XStack>
-                </Card>
-              ))}
+                  </Card>
+                ))
+              )}
             </YStack>
+
           </YStack>
 
         </YStack>
       </ScrollView>
+
+      {/* MODAL DE DETALHES DA ROÇA */}
+      <Dialog open={isDetailsModalOpen} onOpenChange={setIsDetailsModalOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay key="overlay-details" animation="quick" opacity={0.5} backgroundColor="black" />
+          <Dialog.Content key="content-details" animateOnly={['transform', 'opacity']} animation={[ 'quick', { opacity: { overshootClamping: true } } ]} backgroundColor="white" borderRadius="$4" padding="$6" space="$4" width="90%" maxWidth={400} alignSelf="center">
+            {selectedCrop ? (
+              <>
+                <Dialog.Title fontWeight="800" fontSize="$6" color="$grafite" borderBottomWidth={1} borderColor="#F4F4F4" paddingBottom="$3">
+                  Resumo do Plantio
+                </Dialog.Title>
+                
+                <YStack space="$4" marginTop="$2">
+                  <YStack space="$1">
+                    <XStack space="$2" alignItems="center">
+                      <Info size={16} color="#A0A0A0" />
+                      <Text fontWeight="700" color="$gray10" fontSize="$2" textTransform="uppercase">Identificação</Text>
+                    </XStack>
+                    <Text color="$grafite" fontWeight="700" fontSize="$4">{selectedCrop.title}</Text>
+                  </YStack>
+
+                  <XStack space="$4" flexWrap="wrap">
+                    <YStack space="$1" flex={1}>
+                      <XStack space="$2" alignItems="center">
+                        <Sprout size={16} color="#A0A0A0" />
+                        <Text fontWeight="700" color="$gray10" fontSize="$2" textTransform="uppercase">Cultura</Text>
+                      </XStack>
+                      <Text color="$oliva" fontWeight="800" fontSize="$3">{selectedCrop.culture.toUpperCase()}</Text>
+                    </YStack>
+
+                    <YStack space="$1" flex={1}>
+                      <XStack space="$2" alignItems="center">
+                        <Activity size={16} color="#A0A0A0" />
+                        <Text fontWeight="700" color="$gray10" fontSize="$2" textTransform="uppercase">Qtd. Plantas</Text>
+                      </XStack>
+                      <Text color="$grafite" fontWeight="700" fontSize="$3">{selectedCrop.plantCount || 0}</Text>
+                    </YStack>
+                  </XStack>
+
+                  <YStack space="$1" backgroundColor="#FDFBF7" padding="$3" borderRadius="$3" borderLeftWidth={3} borderColor="#3F4E39">
+                    <Text fontWeight="700" color="$gray10" fontSize="$2" textTransform="uppercase" mb="$1">Fenofase Atual Registrada</Text>
+                    <Text color="$brandGreen" fontWeight="800" fontSize="$3" lineHeight={20}>{selectedCrop.phase}</Text>
+                  </YStack>
+
+                  <YStack space="$1">
+                    <XStack space="$2" alignItems="center">
+                      <CalendarDays size={16} color="#A0A0A0" />
+                      <Text fontWeight="700" color="$gray10" fontSize="$2" textTransform="uppercase">Data do Cadastro</Text>
+                    </XStack>
+                    <Text color="$grafite" fontWeight="600" fontSize="$3">{formatarData((selectedCrop as any)._raw.created_at)}</Text>
+                  </YStack>
+
+                </YStack>
+
+                <XStack justifyContent="flex-end" marginTop="$4" borderTopWidth={1} borderColor="#F4F4F4" paddingTop="$4">
+                  <Dialog.Close asChild>
+                    <Button bg="$inputBg" color="$grafite" fontWeight="700" borderRadius="$4">Fechar Janela</Button>
+                  </Dialog.Close>
+                </XStack>
+              </>
+            ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog>
+
     </XStack>
   );
 }

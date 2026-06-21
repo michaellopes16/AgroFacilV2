@@ -1,13 +1,16 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Calendar, ChevronDown, ClipboardList, Edit3, FileText, Plus, Trash2 } from '@tamagui/lucide-icons-2';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
-import { Button, Card, Input, Label, Select, Text, XStack, YStack } from 'tamagui';
+import { Button, Card, Input, Label, Text, XStack, YStack } from 'tamagui';
 
 import { Crop, database, FieldBook } from '@/model/database';
 import { sincronizarBanco } from '@/model/sync';
 import { Q } from '@nozbe/watermelondb';
+
+const CULTURAS = ['Goiaba', 'Maracujá', 'Manga'];
 
 export default function FieldBookScreen() {
   const { width } = useWindowDimensions();
@@ -23,10 +26,16 @@ export default function FieldBookScreen() {
 
   // Estados do formulário
   const [talhao, setTalhao] = useState('');
-  const [culture, setCulture] = useState<'Goiaba' | 'Maracujá'>('Goiaba');
+  const [culture, setCulture] = useState<string>('Goiaba');
   const [date, setDate] = useState('');
   const [operation, setOperation] = useState('');
   const [insumo, setInsumo] = useState('');
+
+  // 🟢 Estados dos Dropdowns e DatePicker
+  const [showTalhaoDropdown, setShowTalhaoDropdown] = useState(false);
+  const [showCultureDropdown, setShowCultureDropdown] = useState(false);
+  const [dateValue, setDateValue] = useState(new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   // 1. Carrega o usuário logado
   useEffect(() => {
@@ -47,7 +56,7 @@ export default function FieldBookScreen() {
     const logsQuery = database.get<FieldBook>('field_books').query(Q.where('user_id', userId));
     const subLogs = logsQuery.observe().subscribe(setLogsList);
     
-    // Lista os talhões dinamicamente para o Select
+    // Lista os talhões dinamicamente
     const cropsQuery = database.get<Crop>('crops').query(Q.where('user_id', userId));
     const subCrops = cropsQuery.observe().subscribe(setCropsList);
 
@@ -72,24 +81,42 @@ export default function FieldBookScreen() {
     setEditingEntryId(null);
     setTalhao(cropOptions.length > 0 ? cropOptions[0] : '');
     setCulture('Goiaba');
-    setDate('');
+    
+    const hoje = new Date();
+    setDateValue(hoje);
+    const dia = String(hoje.getDate()).padStart(2, '0');
+    const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+    setDate(`${dia}/${mes}/${hoje.getFullYear()}`);
+    
     setOperation('');
     setInsumo('');
     setShowMobileForm(false);
+    setShowCultureDropdown(false);
+    setShowTalhaoDropdown(false);
   };
 
   const handleEditEntry = (item: FieldBook) => {
     setEditingEntryId(item.id);
-    setTalhao(item.cropId || cropOptions[0]); // Reaproveitando cropId oficial para guardar o Talhão
+    setTalhao(item.cropId || cropOptions[0]); 
     setCulture((item as any)._raw.culture || 'Goiaba');
-    setDate(item.dateString || '');
+    
+    const dStr = item.dateString || '';
+    setDate(dStr);
+    if (dStr && dStr.includes('/')) {
+      const [d, m, y] = dStr.split('/');
+      setDateValue(new Date(parseInt(y), parseInt(m) - 1, parseInt(d)));
+    }
+
     setOperation(item.activityType || '');
     setInsumo(item.observation || '');
     setShowMobileForm(true);
   };
 
   const handleSaveEntry = async () => {
-    if (!operation.trim() || !date.trim()) return;
+    if (!operation.trim() || !date.trim()) {
+      Alert.alert('Atenção', 'Preencha a operação e a data.');
+      return;
+    }
 
     try {
       await database.write(async () => {
@@ -147,20 +174,15 @@ export default function FieldBookScreen() {
     }
   };
 
-  // 🟢 DatePicker Inteligente (Nativo no Web, Auto-Máscara no Mobile)
-  const handleDateChange = (text: string) => {
-    if (Platform.OS === 'web') {
-      if (text.includes('-')) {
-        const [y, m, d] = text.split('-');
-        setDate(`${d}/${m}/${y}`);
-      } else {
-        setDate(text);
-      }
-    } else {
-      let formatted = text.replace(/\D/g, '');
-      if (formatted.length > 2) formatted = formatted.replace(/^(\d{2})(\d)/, '$1/$2');
-      if (formatted.length > 5) formatted = formatted.replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3');
-      setDate(formatted.substring(0, 10));
+  // 🟢 Manipulador do DatePicker
+  const handleDateChange = (event: any, selectedDate?: Date) => {
+    setShowDatePicker(Platform.OS === 'ios');
+    if (selectedDate) {
+      setDateValue(selectedDate);
+      const dia = String(selectedDate.getDate()).padStart(2, '0');
+      const mes = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const ano = selectedDate.getFullYear();
+      setDate(`${dia}/${mes}/${ano}`);
     }
   };
 
@@ -168,57 +190,161 @@ export default function FieldBookScreen() {
   const renderFormFields = () => (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
       <YStack space="$3">
+        
+        {/* 🟢 DROPDOWN SEGURO PARA TALHÃO */}
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Selecione o Talhão</Label>
-          <Select value={talhao} onValueChange={setTalhao}>
-            <Select.Trigger backgroundColor="$inputBg" iconAfter={ChevronDown} borderRadius="$4">
-              <Select.Value color="$grafite" />
-            </Select.Trigger>
-            <Select.Content backgroundColor="white" borderRadius="$4" elevation="$2">
-              <Select.Viewport padding="$2">
+          <Button
+            backgroundColor="white"
+            borderColor="$inputBorder"
+            borderWidth={1}
+            borderRadius="$4"
+            justifyContent="space-between"
+            iconAfter={ChevronDown}
+            onPress={() => {
+              setShowTalhaoDropdown(!showTalhaoDropdown);
+              setShowCultureDropdown(false);
+            }}
+          >
+            <Text color="$grafite" fontWeight="600">
+              {talhao || 'Selecione o talhão...'}
+            </Text>
+          </Button>
+
+          {showTalhaoDropdown && (
+            <Card backgroundColor="white" elevation={2} mt="$1" borderRadius="$4" padding="$2">
+              <YStack space="$2">
                 {cropOptions.map((item, index) => (
-                  <Select.Item index={index} key={index.toString()} value={item} padding="$2" borderRadius="$2" pressStyle={{ backgroundColor: '$inputBg' }}>
-                    <Select.ItemText color="$grafite">{item}</Select.ItemText>
-                  </Select.Item>
+                  <Button
+                    key={index}
+                    size="$3"
+                    chromeless
+                    justifyContent="flex-start"
+                    backgroundColor={talhao === item ? '#3F4E39' : 'transparent'}
+                    onPress={() => {
+                      setTalhao(item);
+                      setShowTalhaoDropdown(false);
+                    }}
+                  >
+                    <Text color={talhao === item ? 'white' : '$grafite'} fontWeight="500">
+                      {item}
+                    </Text>
+                  </Button>
                 ))}
-              </Select.Viewport>
-            </Select.Content>
-          </Select>
+              </YStack>
+            </Card>
+          )}
         </YStack>
 
+        {/* 🟢 DROPDOWN SEGURO PARA CULTURA */}
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Cultura</Label>
-          <XStack space="$2">
-            <Button flex={1} size="$3" bg={culture === 'Goiaba' ? '#3F4E39' : '$inputBg'} color={culture === 'Goiaba' ? 'white' : '$grafite'} onPress={() => setCulture('Goiaba')} borderRadius="$4">Goiaba</Button>
-            <Button flex={1} size="$3" bg={culture === 'Maracujá' ? '#3F4E39' : '$inputBg'} color={culture === 'Maracujá' ? 'white' : '$grafite'} onPress={() => setCulture('Maracujá')} borderRadius="$4">Maracujá</Button>
-          </XStack>
+          <Button
+            backgroundColor="white"
+            borderColor="$inputBorder"
+            borderWidth={1}
+            borderRadius="$4"
+            justifyContent="space-between"
+            iconAfter={ChevronDown}
+            onPress={() => {
+              setShowCultureDropdown(!showCultureDropdown);
+              setShowTalhaoDropdown(false);
+            }}
+          >
+            <Text color="$grafite" fontWeight="600">
+              {culture || 'Selecione a cultura...'}
+            </Text>
+          </Button>
+
+          {showCultureDropdown && (
+            <Card backgroundColor="white" elevation={2} mt="$1" borderRadius="$4" padding="$2">
+              <YStack space="$2">
+                {CULTURAS.map((cult) => (
+                  <Button
+                    key={cult}
+                    size="$3"
+                    chromeless
+                    justifyContent="flex-start"
+                    backgroundColor={culture === cult ? '#3F4E39' : 'transparent'}
+                    onPress={() => {
+                      setCulture(cult);
+                      setShowCultureDropdown(false);
+                    }}
+                  >
+                    <Text color={culture === cult ? 'white' : '$grafite'} fontWeight="500">
+                      {cult}
+                    </Text>
+                  </Button>
+                ))}
+              </YStack>
+            </Card>
+          )}
         </YStack>
 
+        {/* 🟢 DATEPICKER NATIVO */}
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Data da Operação</Label>
-          <Input 
-            {...(Platform.OS === 'web' ? { type: 'date' } as any : {})}
-            placeholder="DD/MM/YYYY" 
-            value={Platform.OS === 'web' && date ? date.split('/').reverse().join('-') : date} 
-            onChangeText={handleDateChange} 
-            keyboardType="numeric"
-            backgroundColor="$inputBg" 
-            color="$grafite" 
-            borderRadius="$4" 
-            justifyContent="center"
-            alignItems="center"
-            paddingVertical={Platform.OS === 'web' ? 8 : undefined}
-          />
+          {Platform.OS === 'web' ? (
+            <Input 
+              type="date" 
+              value={date ? date.split('/').reverse().join('-') : ''} 
+              onChangeText={(t) => {
+                if (t.includes('-')) {
+                  const [y, m, d] = t.split('-');
+                  setDate(`${d}/${m}/${y}`);
+                } else setDate(t);
+              }}
+              backgroundColor="$inputBg" 
+              color="$grafite" 
+              borderRadius="$4" 
+            />
+          ) : (
+            <>
+              <Button 
+                backgroundColor="$inputBg" 
+                color="$grafite" 
+                borderRadius="$4" 
+                justifyContent="flex-start"
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Text color="$grafite">{date || 'Selecione a data'}</Text>
+              </Button>
+              {showDatePicker && (
+                <DateTimePicker
+                  value={dateValue}
+                  mode="date"
+                  display="default"
+                  onChange={handleDateChange}
+                />
+              )}
+            </>
+          )}
         </YStack>
 
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Operação Realizada</Label>
-          <Input placeholder="Ex: Adubação, Poda, Trator..." value={operation} onChangeText={setOperation} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
+          <Input 
+            placeholder="Ex: Adubação, Poda, Trator..." 
+            placeholderTextColor="#A0A0A0"
+            value={operation} 
+            onChangeText={setOperation} 
+            backgroundColor="$inputBg" 
+            color="$grafite" 
+            borderRadius="$4" 
+          />
         </YStack>
 
         <YStack space="$1">
           <Label color="$grafite" fontWeight="600" fontSize="$2">Insumo Utilizado / Dosagem</Label>
-          <Input placeholder="Ex: Cloreto de Potássio, Ativo..." value={insumo} onChangeText={setInsumo} backgroundColor="$inputBg" color="$grafite" borderRadius="$4" />
+          <Input 
+            placeholder="Ex: Cloreto de Potássio, Ativo..." 
+            placeholderTextColor="#A0A0A0"
+            value={insumo} 
+            onChangeText={setInsumo} 
+            backgroundColor="$inputBg" 
+            color="$grafite" 
+            borderRadius="$4" 
+          />
         </YStack>
 
         <Button backgroundColor="#3F4E39" color="white" fontWeight="700" marginTop="$2" icon={editingEntryId ? undefined : Plus} onPress={handleSaveEntry} borderRadius="$4">
@@ -252,14 +378,14 @@ export default function FieldBookScreen() {
               <Text color="$gray10" fontSize="$2">Histórico oficial de tratamentos e intervenções práticas</Text>
             </YStack>
             {!isDesktop && (
-              <Button size="$3" backgroundColor="#3F4E39" color="white" onPress={showMobileForm ? resetForm : () => setShowMobileForm(true)} borderRadius="$4">
+              <Button size="$3" backgroundColor="#3F4E39" color="white" onPress={showMobileForm ? resetForm : () => { resetForm(); setShowMobileForm(true); }} borderRadius="$4">
                 {showMobileForm ? 'Ver Registros' : '+ Nova Entrada'}
               </Button>
             )}
           </XStack>
 
           {(!isDesktop && showMobileForm) && (
-            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1">
+            <Card backgroundColor="white" padding="$5" borderRadius="$4" elevation={2}>
               <Text color="$grafite" fontSize="$4" fontWeight="700" marginBottom="$2">
                 {editingEntryId ? 'Editar Entrada' : 'Nova Entrada'}
               </Text>
@@ -272,7 +398,7 @@ export default function FieldBookScreen() {
               <Text color="$grafite" fontSize="$3" fontWeight="700">Operações Registradas</Text>
               
               {sortedLogs.length === 0 && (
-                <Card backgroundColor="white" padding="$5" borderRadius="$4" alignItems="center">
+                <Card backgroundColor="white" padding="$5" borderRadius="$4" alignItems="center" elevation={1}>
                   <Text color="$gray10" fontWeight="600">O caderno de campo está vazio.</Text>
                 </Card>
               )}
@@ -281,7 +407,7 @@ export default function FieldBookScreen() {
                 const logCulture = (log as any)._raw.culture || 'Goiaba';
 
                 return (
-                  <Card key={log.id} backgroundColor="white" padding="$5" borderRadius="$4" elevation="$1" mb="$2">
+                  <Card key={log.id} backgroundColor="white" padding="$5" borderRadius="$4" elevation={2} mb="$2">
                     <YStack space="$2.5">
                       
                       <XStack justifyContent="space-between" alignItems="flex-start">
@@ -292,7 +418,7 @@ export default function FieldBookScreen() {
                         
                         <XStack space="$2" alignItems="center">
                           <Text color="$oliva" fontWeight="600" fontSize="$1" backgroundColor="$inputBg" paddingHorizontal={8} paddingVertical={2} borderRadius={4}>
-                            {logCulture}
+                            {logCulture.toUpperCase()}
                           </Text>
                           <Button size="$3" circular chromeless backgroundColor="$inputBg" icon={<Edit3 size={16} color="#3F4E39" />} onPress={() => handleEditEntry(log)} />
                           <Button size="$3" circular chromeless backgroundColor="#FDF2E9" icon={<Trash2 size={16} color="#E05A47" />} onPress={() => handleDeleteEntry(log)} />

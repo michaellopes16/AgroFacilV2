@@ -5,8 +5,9 @@
   "dependencies": {
     "@nozbe/watermelondb": "^0.28.0",
     "@nozbe/with-observables": "^1.6.0",
-    "@react-native-async-storage/async-storage": "^3.1.1",
-    "@react-navigation/drawer": "^7.12.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-community/datetimepicker": "8.4.4",
+    "@react-navigation/drawer": "^7.5.0",
     "@tamagui/card": "^2.3.0",
     "@tamagui/config": "^2.3.0",
     "@tamagui/lucide-icons": "^1.144.4",
@@ -15,14 +16,16 @@
     "expo": "^54.0.0",
     "expo-constants": "~18.0.13",
     "expo-crypto": "~15.0.9",
+    "expo-dev-client": "~6.0.21",
     "expo-file-system": "~19.0.23",
     "expo-font": "~14.0.12",
     "expo-image-picker": "~17.0.11",
     "expo-linking": "~8.0.12",
     "expo-location": "~19.0.8",
+    "expo-notifications": "^0.32.17",
     "expo-print": "~15.0.8",
     "expo-router": "~6.0.24",
-    "expo-secure-store": "^56.0.4",
+    "expo-secure-store": "~15.0.8",
     "expo-sharing": "~14.0.8",
     "expo-splash-screen": "~31.0.13",
     "expo-status-bar": "~3.0.9",
@@ -45,8 +48,8 @@
     "tamagui": "^2.3.0"
   },
   "devDependencies": {
-    "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "@types/react": "~19.1.10",
+    "typescript": "~5.9.2"
   },
   "scripts": {
     "start": "expo start",
