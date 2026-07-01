@@ -5,7 +5,7 @@ import { database } from './database';
 
 const SYNC_API_URL = Platform.OS === 'web' 
   ? '/api/sync' 
-  : 'http://192.168.0.5:8081/api/sync'; 
+  : 'https://agro-facil-978udwhb6-mlb-9478s-projects.vercel.app/api/sync'; 
 
 export async function sincronizarBanco(userId: string) {
   try {

@@ -24,8 +24,9 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "output": "static",
+      "favicon": "./assets/images/favicon.png",
+      "basePath": ""
     },
     "plugins": [
       "expo-router",
