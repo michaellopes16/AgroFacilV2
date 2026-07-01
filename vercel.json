@@ -1,0 +1,4 @@
+{
+  "installCommand": "npm install postgres",
+  "buildCommand": "echo 'Subindo apenas a API para o Vercel!'"
+}
